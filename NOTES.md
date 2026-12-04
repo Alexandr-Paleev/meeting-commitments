@@ -243,4 +243,4 @@ written for this project.
 
 ## Time spent
 
-8 hours.
+8 hours, plus 2 hours on 2026-12-04 for the speaker name fix (see What failed).
