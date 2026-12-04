@@ -5,7 +5,7 @@
 // A bundled sample is fetched as a file and goes through exactly the same steps as an upload.
 
 import { useEffect, useState } from "react";
-import { AUDIO_LIMITS } from "@/lib/config";
+import { AUDIO_LIMITS, speakerSure } from "@/lib/config";
 import type { ExtractResult } from "@/lib/extract";
 import { formatTime, tooLongMessage } from "@/lib/format";
 import type { Decline, TranscribeResult } from "@/lib/transcript";
@@ -114,6 +114,7 @@ export default function Page() {
     toggle: player.toggle,
   };
   const decline = earlyDecline ?? stt?.decline ?? result?.decline ?? null;
+  const unsure = stt?.transcript.segments.filter((s) => !speakerSure(s)).length ?? 0;
 
   return (
     <main>
@@ -143,7 +144,7 @@ export default function Page() {
             />
           </label>
           <span className="hint">
-            English, two speakers who say their names, up to {AUDIO_LIMITS.maxSeconds / 60} minutes and{" "}
+            English, two speakers who introduce themselves by name, up to {AUDIO_LIMITS.maxSeconds / 60} minutes and{" "}
             {AUDIO_LIMITS.maxBytes / 1_000_000} MB.
           </span>
         </div>
@@ -194,6 +195,12 @@ export default function Page() {
             <summary>
               Transcript: {stt.transcript.segments.length} segments, {formatTime(stt.transcript.durationSec)}
             </summary>
+            {stt.transcript.segments.some((s) => !speakerSure(s)) && (
+              <p className="hint">
+                &quot;Speaker unclear&quot;: speech to text was not sure who said that sentence ({unsure} of{" "}
+                {stt.transcript.segments.length}), so no name is shown for it here or in the quotes above.
+              </p>
+            )}
             <TranscriptView segments={stt.transcript.segments} />
           </details>
         )}

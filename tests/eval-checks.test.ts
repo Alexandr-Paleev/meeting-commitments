@@ -43,7 +43,7 @@ function run(): RunOutput {
   const transcript: Transcript = {
     durationSec: 11,
     speakers: [0, 1],
-    segments: manifest.lines.map((l, i) => ({ id: i + 1, speaker: i % 2, start: l.start + 0.05, end: l.end, text: l.text })),
+    segments: manifest.lines.map((l, i) => ({ id: i + 1, speaker: i % 2, speakerConfidence: 1, start: l.start + 0.05, end: l.end, text: l.text })),
   };
   const extraction: ExtractResult = {
     decline: null,
@@ -91,10 +91,29 @@ describe("checkRun", () => {
     expect(checks.find((c) => c.name === "report: owner Ben")?.status).toBe("skip");
   });
 
-  it("flags a quote shown with the wrong speaker", () => {
+  it("flags a quote and a transcript line shown with the wrong speaker", () => {
     const r = run();
     r.stt.transcript.segments[3].speaker = 0; // Ben's line labelled as Anna's
-    expect(failed(r).map((c) => c.name)).toEqual(["every quote shows who really said it"]);
+    expect(failed(r).map((c) => c.name)).toEqual([
+      "every quote with a name shows who really said it",
+      "every transcript line with a name shows who really said it",
+    ]);
+  });
+
+  it("flags a wrong name on a transcript line that no item quotes", () => {
+    const r = run();
+    r.extraction!.speakers[1].evidence = [4]; // the answer no longer quotes line 2
+    r.stt.transcript.segments[1].speaker = 0; // "I'm Ben." labelled as Anna's
+    expect(failed(r).map((c) => c.name)).toEqual(["every transcript line with a name shows who really said it"]);
+  });
+
+  it("counts a wrong label with an unsure speaker as unclear, not as a wrong name", () => {
+    const r = run();
+    r.stt.transcript.segments[3].speaker = 0;
+    r.stt.transcript.segments[3].speakerConfidence = 0.4; // the page shows "Speaker unclear"
+    const result = checkRun(expected(), manifest, r);
+    expect(result.checks.filter((c) => c.status !== "pass")).toEqual([]);
+    expect(result.unclear).toMatchObject({ quotes: 1, lines: 1, linesShown: 4 });
   });
 
   it("flags a quote that is not on the item's lines", () => {

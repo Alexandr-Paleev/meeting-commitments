@@ -1,5 +1,5 @@
 // Settings from env, with their defaults in one place.
-// Only AUDIO_LIMITS is used in the browser; everything else is read on the server.
+// AUDIO_LIMITS and speakerSure are used in the browser; everything else is read on the server.
 
 // Checked in the browser and again on the server.
 // 4,000,000 bytes keeps the raw request body under Vercel's 4.5 MB limit.
@@ -8,6 +8,13 @@ export const AUDIO_LIMITS = {
   maxSeconds: 180,
   toleranceSeconds: 0.5,
 } as const;
+
+// Below this, a segment's speaker is unsure: the page shows no name for it, and the checks in
+// lib/verify.ts do not accept it as proof of who said something. Chosen on Deepgram's output for
+// samples A to D (WORKLOG, 2026-12-04): every wrongly labelled segment scored below it, and so
+// did about one correct segment in five. Not tested on other recordings.
+export const SURE_SPEAKER_CONFIDENCE = 0.7;
+export const speakerSure = (segment: { speakerConfidence: number }) => segment.speakerConfidence >= SURE_SPEAKER_CONFIDENCE;
 
 // Gemini thinking levels (not every model supports every level; the API rejects a wrong one).
 export type ThinkingLevel = "minimal" | "low" | "medium" | "high";

@@ -20,7 +20,7 @@ const lines: [speaker: number, text: string][] = [
 export const transcript: Transcript = {
   durationSec: 40,
   speakers: [0, 1],
-  segments: lines.map(([speaker, text], i) => ({ id: i + 1, speaker, start: i * 4, end: i * 4 + 3, text })),
+  segments: lines.map(([speaker, text], i) => ({ id: i + 1, speaker, speakerConfidence: 1, start: i * 4, end: i * 4 + 3, text })),
 };
 
 export function validExtraction(): Extraction {

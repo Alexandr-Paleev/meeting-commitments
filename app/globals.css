@@ -342,6 +342,12 @@ label.button:focus-within {
   font-weight: 600;
 }
 
+.speaker.unsure {
+  color: var(--muted);
+  font-weight: 400;
+  font-style: italic;
+}
+
 .transcript {
   margin-top: 0.75rem;
 }

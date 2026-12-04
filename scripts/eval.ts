@@ -16,9 +16,27 @@ import { extract } from "../lib/extract";
 import { formatTime } from "../lib/format";
 import { HOSTING_PRICE, hostingCostUsd } from "../lib/pricing";
 import { transcribeAudio } from "../lib/transcript";
-import { actualDifference, checkRun, expectedDifference, type Check, type Expected, type Manifest, type RunOutput } from "./eval-checks";
+import { SURE_SPEAKER_CONFIDENCE } from "../lib/config";
+import {
+  actualDifference,
+  checkRun,
+  expectedDifference,
+  type Check,
+  type Expected,
+  type Manifest,
+  type RunOutput,
+  type Unclear,
+} from "./eval-checks";
 
-type RunRecord = { run: number; output?: RunOutput; error?: string; retried: string[]; checks: Check[]; signatures: Record<string, string> };
+type RunRecord = {
+  run: number;
+  output?: RunOutput;
+  error?: string;
+  retried: string[];
+  checks: Check[];
+  signatures: Record<string, string>;
+  unclear?: Unclear;
+};
 type SampleRecord = { name: string; expected: Expected; manifest: Manifest; runs: RunRecord[] };
 type Setup = { sttModel: string; extractModel: string; thinkingLevel: string; runs: number };
 type Saved = { generatedAt: string; recheckedAt?: string; setup: Setup; samples: SampleRecord[] };
@@ -173,6 +191,14 @@ function report({ generatedAt, recheckedAt, setup, samples }: Saved): string {
     out.push(`| B vs A | Same meeting, one agreement changed | Outputs differ in exactly: ${want.join(", ")} | ${ok} of ${Math.min(a.runs.length, b.runs.length)} pairs | |`);
   }
   out.push("", `**${allRuns.filter(passed).length} of ${allRuns.length} runs passed.**`, "");
+  const unclear = allRuns.flatMap((r) => (r.unclear ? [r.unclear] : []));
+  if (unclear.length > 0) {
+    const sum = (pick: (u: Unclear) => number) => unclear.reduce((n, u) => n + pick(u), 0);
+    out.push(
+      `Speaker unclear: in the ${plural(unclear.length, "run")} that produced a list, ${sum((u) => u.quotes)} of ${sum((u) => u.quotesShown)} quotes on the result page and ${sum((u) => u.lines)} of ${sum((u) => u.linesShown)} transcript lines showed "Speaker unclear" instead of a name, because speech to text was not sure who said them (speaker confidence below ${SURE_SPEAKER_CONFIDENCE}, lib/config.ts). This is not counted as a failure. A quote or line that shows the wrong name is.`,
+      "",
+    );
+  }
   if (pairs.length > 0) out.push("B vs A, run 1 of A against run 1 of B and so on:", "", ...pairs, "");
 
   out.push(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addresses, applyChecks, containsPhrase, isCalendarDate, verify, yearForms } from "../lib/verify";
+import { addresses, applyChecks, containsPhrase, introduces, isCalendarDate, verify, yearForms } from "../lib/verify";
 import { transcript, validExtraction } from "./fixtures";
 
 const messages = (x: ReturnType<typeof validExtraction>) => verify(x, transcript).map((p) => p.message);
@@ -18,7 +18,7 @@ describe("verify", () => {
   it("(a) flags a speaker name that nobody says", () => {
     const x = validExtraction();
     x.speakers[1].name = "Pat";
-    expect(messages(x)).toEqual(['no cited segment in which S1 says the name "Pat" or the other speaker addresses S1 as "Pat"']);
+    expect(messages(x)).toEqual(['no cited segment with a sure speaker in which S1 introduces themselves as "Pat" or the other speaker addresses S1 as "Pat"']);
   });
 
   it("(a) flags names taken from the other speaker's segments (labels swapped)", () => {
@@ -28,8 +28,8 @@ describe("verify", () => {
       { label: 1, name: "Dana", evidence: [1] },
     ];
     expect(messages(x)).toEqual([
-      'no cited segment in which S0 says the name "Lee" or the other speaker addresses S0 as "Lee"',
-      'no cited segment in which S1 says the name "Dana" or the other speaker addresses S1 as "Dana"',
+      'no cited segment with a sure speaker in which S0 introduces themselves as "Lee" or the other speaker addresses S0 as "Lee"',
+      'no cited segment with a sure speaker in which S1 introduces themselves as "Dana" or the other speaker addresses S1 as "Dana"',
     ]);
   });
 
@@ -43,7 +43,7 @@ describe("verify", () => {
     const x = validExtraction();
     x.speakers[0] = { label: 0, name: "Lee", evidence: [3] }; // S0 says "Lee, ...": that names S1
     x.speakers[1] = { label: 1, name: "Dana", evidence: [1] };
-    expect(messages(x)).toContain('no cited segment in which S0 says the name "Lee" or the other speaker addresses S0 as "Lee"');
+    expect(messages(x)).toContain('no cited segment with a sure speaker in which S0 introduces themselves as "Lee" or the other speaker addresses S0 as "Lee"');
   });
 
   it("(a) does not take a name in passing as an address", () => {
@@ -52,8 +52,39 @@ describe("verify", () => {
     const x = validExtraction();
     x.speakers[1].evidence = [7];
     expect(verify(x, t).map((p) => p.message)).toEqual([
-      'no cited segment in which S1 says the name "Lee" or the other speaker addresses S1 as "Lee"',
+      'no cited segment with a sure speaker in which S1 introduces themselves as "Lee" or the other speaker addresses S1 as "Lee"',
     ]);
+  });
+
+  it("(a) does not take a name from a segment whose speaker is unsure", () => {
+    const t = structuredClone(transcript);
+    t.segments[1].speakerConfidence = 0.5; // "And I'm Lee." may belong to the other speaker
+    expect(verify(validExtraction(), t).map((p) => p.message)).toEqual([
+      'no cited segment with a sure speaker in which S1 introduces themselves as "Lee" or the other speaker addresses S1 as "Lee"',
+    ]);
+  });
+
+  it("(a) does not take an address from a segment whose speaker is unsure", () => {
+    const t = structuredClone(transcript);
+    t.segments[2].speakerConfidence = 0.5; // "Lee, can you ...?" may be Lee speaking
+    const x = validExtraction();
+    x.speakers[1].evidence = [3];
+    expect(verify(x, t).map((p) => p.message)).toEqual([
+      'no cited segment with a sure speaker in which S1 introduces themselves as "Lee" or the other speaker addresses S1 as "Lee"',
+    ]);
+  });
+
+  it("(a) does not take a name the speaker only mentions", () => {
+    const t = structuredClone(transcript);
+    t.segments[3].text = "Sure, I'll ask Dana about it."; // S1 mentions Dana
+    const x = validExtraction();
+    x.speakers = [
+      { label: 0, name: "Lee", evidence: [3] },
+      { label: 1, name: "Dana", evidence: [4] },
+    ];
+    expect(verify(x, t).map((p) => p.message)).toContain(
+      'no cited segment with a sure speaker in which S1 introduces themselves as "Dana" or the other speaker addresses S1 as "Dana"',
+    );
   });
 
   it("(a) flags two speakers with the same name", () => {
@@ -65,13 +96,23 @@ describe("verify", () => {
   it("(b) flags an owner that the cited segments do not support", () => {
     const x = validExtraction();
     x.commitments[0].owner = { name: "Dana", evidence: [4] }; // spoken by Lee, does not name Dana
-    expect(messages(x)).toEqual(['owner "Dana": no cited segment is spoken by Dana or names Dana']);
+    expect(messages(x)).toEqual(['owner "Dana": no cited segment names Dana or is spoken by Dana with a sure speaker']);
   });
 
   it("accepts an owner who commits in their own words", () => {
     const x = validExtraction();
     x.commitments[0].owner = { name: "Lee", evidence: [4] }; // "Sure, I'll do it." said by Lee
     expect(verify(x, transcript)).toEqual([]);
+  });
+
+  it("(b) does not take a self-commitment from a segment whose speaker is unsure", () => {
+    const t = structuredClone(transcript);
+    t.segments[3].speakerConfidence = 0.5; // "Sure, I'll do it." may be Dana speaking
+    const x = validExtraction();
+    x.commitments[0].owner = { name: "Lee", evidence: [4] };
+    expect(verify(x, t).map((p) => p.message)).toEqual(['owner "Lee": no cited segment names Lee or is spoken by Lee with a sure speaker']);
+    x.commitments[0].owner = { name: "Lee", evidence: [3, 4] }; // segment 3 names Lee, whoever said it
+    expect(verify(x, t)).toEqual([]);
   });
 
   it("flags deadline wording that is not quoted as spoken", () => {
@@ -115,6 +156,18 @@ describe("verify", () => {
       'resolved date "2027-13-03" must be a valid MM-DD or YYYY-MM-DD',
       "needsDateContext must be false when the date is resolved",
     ]);
+  });
+
+  it("flags a day that the month does not have, and allows February 29 without a year", () => {
+    const x = validExtraction();
+    const withDate = (date: string) => {
+      x.commitments[1].deadline!.resolvedDate = { date, evidence: [9] };
+      return messages(x).filter((m) => m.includes("must be a valid"));
+    };
+    expect(withDate("2027-02-31")).toEqual(['resolved date "2027-02-31" must be a valid MM-DD or YYYY-MM-DD']);
+    expect(withDate("2027-02-29")).toEqual(['resolved date "2027-02-29" must be a valid MM-DD or YYYY-MM-DD']);
+    expect(withDate("04-31")).toEqual(['resolved date "04-31" must be a valid MM-DD or YYYY-MM-DD']);
+    expect(withDate("02-29")).toEqual([]);
   });
 
   it("checks nothing when the model declined", () => {
@@ -165,6 +218,14 @@ describe("applyChecks", () => {
 });
 
 describe("helpers", () => {
+  it("finds a self-introduction, not a name in passing", () => {
+    expect(introduces("Hi, I'm Emma, I run marketing.", "Emma")).toBe(true);
+    expect(introduces("My name is Anna Berg.", "Anna")).toBe(true);
+    expect(introduces("Okay, Lee here.", "Lee")).toBe(true);
+    expect(introduces("I'll ask Lee about it.", "Lee")).toBe(false);
+    expect(introduces("I'm with Lee on this.", "Lee")).toBe(false);
+  });
+
   it("matches whole words, ignoring case and punctuation", () => {
     expect(containsPhrase("Hi, I'm Anna.", "anna")).toBe(true);
     expect(containsPhrase("Hi, I'm Annabel.", "anna")).toBe(false);

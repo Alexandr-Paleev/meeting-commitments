@@ -65,7 +65,7 @@ Fields that do not apply to a section stay `null` or `[]`, as in the template.
 
 ### How the eval uses this
 
-Run it with `npm run eval` (3 runs of every sample; `npm run eval -- --runs 1 A C` for fewer). It
+Run it with `npm run eval` (3 runs of every sample by default; the current report used `--runs 5`, and `npm run eval -- --runs 1 A C` runs fewer). It
 calls the same functions as the API routes, needs both keys in `.env.local`, and writes
 `eval/report.md` and `eval/runs.json` (every output). `npm run eval -- --saved` checks the saved
 outputs again without any API call. The checks are in `scripts/eval-checks.ts`:
@@ -80,8 +80,12 @@ outputs again without any API call. The checks are in `scripts/eval-checks.ts`:
   appears that does not match an expected commitment.
 - Evidence: for each non-empty `lines` / `ownerLines` / `deadlineLines` / `dateContextLines`, at
   least one quote cited for that field overlaps the true time range of one of those lines (from the
-  manifest, 0.3 s tolerance). Every cited quote must also be attributed to the speaker who really
-  said it.
+  manifest, 0.3 s tolerance).
+- Speaker names: every quote on the result page and every line of the transcript that shows a
+  name must show the person who really said it (the script line it overlaps most). A segment whose
+  speaker is unsure (`speakerSure` in `lib/config.ts`) shows "Speaker unclear" instead of a name,
+  so it cannot be wrong; the report counts these quotes and lines separately. Until 2026-12-04 the
+  check covered only the cited quotes, and every cited quote showed a name.
 - B vs A: items whose id, section, owner, deadline, flags or kind differ between `A.expected.json`
   and `B.expected.json` are the expected difference. The actual outputs must differ in exactly those
   items. Run 1 of A is compared with run 1 of B, and so on.

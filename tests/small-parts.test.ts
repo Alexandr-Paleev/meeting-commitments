@@ -91,6 +91,12 @@ describe("prompt messages", () => {
     expect(text).toContain("<transcript>");
   });
 
+  it("marks an unsure speaker label with a question mark", () => {
+    const t = structuredClone(transcript);
+    t.segments[1].speakerConfidence = 0.69;
+    expect(transcriptMessage(t)).toContain("[2] S1?: And I'm Lee.");
+  });
+
   it("lists every problem with its item", () => {
     const text = problemsMessage([{ section: "commitments", index: 2, message: "owner is not supported" }]);
     expect(text).toContain("- commitments[2]: owner is not supported");

@@ -3,8 +3,10 @@
 // Quotes with play buttons. A quote is looked up by segment id in the transcript, so the page only
 // ever shows words from the recording, never words the model wrote. The page has one <audio>
 // element with the uploaded file, and a play button plays just the time range of its segment.
+// A quote whose speaker is unsure shows no name: a wrong name would be worse than none.
 
 import { createContext, useContext, useRef, useState } from "react";
+import { speakerSure } from "@/lib/config";
 import { formatTime } from "@/lib/format";
 import type { Segment } from "@/lib/transcript";
 
@@ -72,7 +74,13 @@ function Quote({ id, showId = false }: { id: number; showId?: boolean }) {
       <span className="meta">
         {showId && <span>[{id}]</span>}
         <span>{formatTime(segment.start)}</span>
-        <span className="speaker">{source.speakerName(segment.speaker)}</span>
+        {speakerSure(segment) ? (
+          <span className="speaker">{source.speakerName(segment.speaker)}</span>
+        ) : (
+          <span className="speaker unsure" title="Speech to text was not sure who said this, so no name is shown.">
+            Speaker unclear
+          </span>
+        )}
       </span>
       <q>{segment.text}</q>
     </li>

@@ -4,6 +4,7 @@
 // decline, so an unsupported item is never shown as agreed.
 
 import type { Clarification, Extraction } from "./schema";
+import { speakerSure } from "./config";
 import type { Decline, Segment, Transcript } from "./transcript";
 
 export type Section = "commitments" | "notCommitments" | "unresolvedQuestions" | "clarifications";
@@ -35,6 +36,14 @@ export function addresses(text: string, name: string): boolean {
   const n = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const t = text.trim();
   return n.length > 0 && (new RegExp(`^${n},`, "i").test(t) || new RegExp(`,\\s*${n}[.?!]*$`, "i").test(t));
+}
+
+// A speaker introduces themselves: "I'm Anna", "my name is Anna", "Anna here". A name the
+// speaker only mentions ("I'll ask Anna") is someone else, so it does not count.
+export function introduces(text: string, name: string): boolean {
+  const before = ["i m", "i am", "my name is", "this is", "it s"].map((intro) => `${intro} ${name}`);
+  const after = ["here", "speaking"].map((word) => `${name} ${word}`);
+  return [...before, ...after].some((phrase) => containsPhrase(text, phrase));
 }
 
 // "November 20th", "the third of March" or "11/20" names a calendar date; "Friday" or "next week" does not.
@@ -81,9 +90,10 @@ export function verify(x: Extraction, t: Transcript): Problem[] {
     return ids.flatMap((id) => byId.get(id) ?? []);
   }
 
-  // (a) Speakers: both labels once, two different names. A name is confirmed when its speaker says
-  // it ("I'm Anna"), or when the other speaker addresses them by it ("Thanks, Anna."). The second
-  // way is there because diarization can give a short "I'm Anna." to the wrong label.
+  // (a) Speakers: both labels once, two different names. A name is confirmed when its speaker
+  // introduces themselves by it ("I'm Anna"), or when the other speaker addresses them by it ("Thanks, Anna."). The second
+  // way is there because diarization can give a short "I'm Anna." to the wrong label. Both ways
+  // depend on who said the segment, so only segments with a sure speaker count.
   const labels = x.speakers.map((s) => s.label).sort((a, b) => a - b);
   if (labels.join() !== t.speakers.join()) {
     problems.push({ section: "speakers", index: -1, message: `map exactly the labels ${t.speakers.map((l) => `S${l}`).join(" and ")}, each once` });
@@ -95,13 +105,14 @@ export function verify(x: Extraction, t: Transcript): Problem[] {
   x.speakers.forEach((s, i) => {
     const segs = cited("speakers", i, `S${s.label}`, s.evidence);
     // An address names the person spoken to, so it never counts as the speaker's own name.
-    const said = segs.some((seg) => seg.speaker === s.label && containsPhrase(seg.text, s.name) && !addresses(seg.text, s.name));
-    const addressed = segs.some((seg) => seg.speaker !== s.label && addresses(seg.text, s.name));
+    const sure = segs.filter(speakerSure);
+    const said = sure.some((seg) => seg.speaker === s.label && introduces(seg.text, s.name));
+    const addressed = sure.some((seg) => seg.speaker !== s.label && addresses(seg.text, s.name));
     if (!said && !addressed) {
       problems.push({
         section: "speakers",
         index: i,
-        message: `no cited segment in which S${s.label} says the name "${s.name}" or the other speaker addresses S${s.label} as "${s.name}"`,
+        message: `no cited segment with a sure speaker in which S${s.label} introduces themselves as "${s.name}" or the other speaker addresses S${s.label} as "${s.name}"`,
       });
     }
   });
@@ -109,12 +120,13 @@ export function verify(x: Extraction, t: Transcript): Problem[] {
   x.commitments.forEach((c, i) => {
     const add = (message: string) => problems.push({ section: "commitments", index: i, message });
     cited("commitments", i, "evidence", c.evidence);
-    // (b) Owner: a cited segment is spoken by the owner or names the owner.
+    // (b) Owner: a cited segment names the owner, or is spoken by the owner with a sure speaker.
     if (c.owner) {
       const owner = c.owner.name;
       const segs = cited("commitments", i, "owner evidence", c.owner.evidence);
-      const supported = segs.some((seg) => normalize(nameOf.get(seg.speaker) ?? "") === normalize(owner) || containsPhrase(seg.text, owner));
-      if (!supported) add(`owner "${owner}": no cited segment is spoken by ${owner} or names ${owner}`);
+      const spokenBy = (seg: Segment) => speakerSure(seg) && normalize(nameOf.get(seg.speaker) ?? "") === normalize(owner);
+      const supported = segs.some((seg) => spokenBy(seg) || containsPhrase(seg.text, owner));
+      if (!supported) add(`owner "${owner}": no cited segment names ${owner} or is spoken by ${owner} with a sure speaker`);
     }
     if (c.deadline) {
       const d = c.deadline;
@@ -123,7 +135,9 @@ export function verify(x: Extraction, t: Transcript): Problem[] {
       if (d.resolvedDate) {
         const context = cited("commitments", i, "date context evidence", d.resolvedDate.evidence);
         const m = /^(?:(\d{4})-)?(\d{2})-(\d{2})$/.exec(d.resolvedDate.date);
-        if (!m || Number(m[2]) < 1 || Number(m[2]) > 12 || Number(m[3]) < 1 || Number(m[3]) > 31) {
+        // Days in the month; without a year, February may have 29 (2024 is a leap year).
+        const days = m ? new Date(Date.UTC(Number(m[1] ?? 2024), Number(m[2]), 0)).getUTCDate() : 0;
+        if (!m || Number(m[2]) < 1 || Number(m[2]) > 12 || Number(m[3]) < 1 || Number(m[3]) > days) {
           add(`resolved date "${d.resolvedDate.date}" must be a valid MM-DD or YYYY-MM-DD`);
         } else if (m[1] && !context.some((seg) => yearForms(Number(m[1])).some((form) => containsPhrase(seg.text, form)))) {
           add(`resolved date has the year ${m[1]}, but no cited segment says that year`);

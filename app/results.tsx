@@ -23,7 +23,7 @@ const DECLINE: Record<DeclineReason, { title: string; fix: string }> = {
   speaker_count: { title: "Not a conversation between two people", fix: "This app works with exactly two speakers." },
   speakers_not_identified: {
     title: "The speakers could not be identified by name",
-    fix: "Owners are named from the recording, so each speaker has to say their name or be addressed by it.",
+    fix: "Owners are named from the recording, so each speaker has to introduce themselves by name or be addressed by it.",
   },
   unintelligible: { title: "The speech could not be understood", fix: "Try a clearer recording." },
 };
@@ -121,7 +121,7 @@ export function Results({ result }: { result: ExtractResult }) {
     <>
       <section className="section">
         <h2>Who is who</h2>
-        <p className="hint">Each name is said by that speaker, or used by the other speaker to address them.</p>
+        <p className="hint">Each speaker introduces themselves by that name, or the other speaker addresses them by it.</p>
         {result.speakers.map((s) => (
           <Field key={s.label} label={`Speaker S${s.label}`} ids={s.evidence}>
             {s.name}

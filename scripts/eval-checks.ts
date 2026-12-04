@@ -1,6 +1,7 @@
 // Compares one pipeline run with samples/<name>.expected.json, by the rules in samples/README.md.
 // Pure functions without network: scripts/eval.ts runs the pipeline and writes the report.
 
+import { speakerSure } from "../lib/config";
 import type { ExtractResult } from "../lib/extract";
 import { formatTime } from "../lib/format";
 import type { Commitment } from "../lib/schema";
@@ -40,6 +41,10 @@ export type RunOutput = { stt: TranscribeResult; extraction: ExtractResult | nul
 
 // "skip": not checked because the check it depends on failed (the owner of an item not found).
 export type Check = { name: string; status: "pass" | "fail" | "skip"; detail?: string };
+
+// How many quotes on the result page and lines in the transcript showed "Speaker unclear" instead
+// of a name. Not a failure, but the report shows it: every one is a name the user does not get.
+export type Unclear = { quotes: number; quotesShown: number; lines: number; linesShown: number };
 
 export const SECTION: Record<ExpectedItem["section"], Section> = {
   commitment: "commitments",
@@ -97,6 +102,10 @@ function itemsOf(x: ExtractResult): Found[] {
   ];
 }
 
+// Whether the page shows a name for this segment. Runs saved before 2026-12-04 have no speaker
+// confidence, and the page then showed a name for every segment.
+const showsName = (s: Segment) => (s.speakerConfidence as number | undefined) === undefined || speakerSure(s);
+
 // Who really said a segment: the speaker of the script line it overlaps most.
 function whoSaid(segment: Segment, manifest: Manifest): string | null {
   let best: string | null = null;
@@ -118,7 +127,11 @@ function signature(f: Found | undefined): string {
   return JSON.stringify([f.section, c?.owner ? normalize(c.owner.name) : null, deadlineKey(d?.wording), d?.needsDateContext ?? null, d?.resolvedDate?.date ?? null, f.kind ?? null]);
 }
 
-export function checkRun(expected: Expected, manifest: Manifest, run: RunOutput): { checks: Check[]; signatures: Record<string, string> } {
+export function checkRun(
+  expected: Expected,
+  manifest: Manifest,
+  run: RunOutput,
+): { checks: Check[]; signatures: Record<string, string>; unclear?: Unclear } {
   const checks: Check[] = [];
   const add = (name: string, ok: boolean | null, detail: string) =>
     checks.push(ok === null ? { name, status: "skip" } : ok ? { name, status: "pass" } : { name, status: "fail", detail });
@@ -234,18 +247,26 @@ export function checkRun(expected: Expected, manifest: Manifest, run: RunOutput)
   const extra = commitments.filter((f) => !taken.has(f));
   add("no other commitments", x ? extra.length === 0 : null, `also listed: ${extra.map((f) => `"${f.text}"`).join(", ")}`);
 
-  // Every quote on the page shows the person who really said it.
+  // Every quote on the page and every transcript line that shows a name shows the person who
+  // really said it. A segment whose speaker is unsure shows no name (app/quotes.tsx), so it cannot
+  // be wrong; it is counted in `unclear` instead.
+  const wrongName = (ids: number[]) =>
+    ids.flatMap((id) => {
+      const s = byId.get(id);
+      if (s && !showsName(s)) return [];
+      const said = s ? whoSaid(s, manifest) : null;
+      const shown = s ? names.get(s.speaker) : undefined;
+      if (s && said && normalize(said) === normalize(shown ?? "")) return [];
+      return [`${quotes([id])} is shown as ${shown ?? (s ? `S${s.speaker}` : "unknown")}, said by ${said ? asName(said) : "nobody in the script"}`];
+    });
   const cited = [...new Set([...(x?.speakers.flatMap((s) => s.evidence) ?? []), ...found.flatMap((f) => f.quoted)])].sort((a, b) => a - b);
-  const misattributed = cited.flatMap((id) => {
-    const s = byId.get(id);
-    const said = s ? whoSaid(s, manifest) : null;
-    const shown = s ? names.get(s.speaker) : undefined;
-    if (s && said && normalize(said) === normalize(shown ?? "")) return [];
-    return [`${quotes([id])} is shown as ${shown ?? (s ? `S${s.speaker}` : "unknown")}, said by ${said ? asName(said) : "nobody in the script"}`];
-  });
-  add("every quote shows who really said it", x ? misattributed.length === 0 : null, misattributed.join("; "));
+  add("every quote with a name shows who really said it", x ? wrongName(cited).length === 0 : null, wrongName(cited).join("; "));
+  const lines = segments.map((s) => s.id);
+  add("every transcript line with a name shows who really said it", x ? wrongName(lines).length === 0 : null, wrongName(lines).join("; "));
+  const unsure = (ids: number[]) => ids.filter((id) => byId.has(id) && !showsName(byId.get(id)!)).length;
+  const unclear = x ? { quotes: unsure(cited), quotesShown: cited.length, lines: unsure(lines), linesShown: lines.length } : undefined;
 
-  return { checks, signatures: Object.fromEntries(items.map((item) => [item.id, signature(matched.get(item.id))])) };
+  return { checks, signatures: Object.fromEntries(items.map((item) => [item.id, signature(matched.get(item.id))])), unclear };
 }
 
 // B vs A: the items whose section or values differ between the two expected files.

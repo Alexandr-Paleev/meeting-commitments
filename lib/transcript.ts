@@ -1,6 +1,7 @@
 // Speech to text and the transcript the rest of the app works with.
 // Deepgram returns words with speaker labels. We re-split them into sentence-sized segments,
 // so each quote is short and its play button plays just that sentence.
+// Each segment also gets a speaker confidence, so the app never shows a name it is not sure of.
 
 import { z } from "zod";
 import { AUDIO_LIMITS, secret, serverConfig } from "./config";
@@ -10,6 +11,7 @@ import { sttCostUsd } from "./pricing";
 export const Segment = z.object({
   id: z.number(), // 1, 2, 3, ... in speaking order
   speaker: z.number(), // diarization label from Deepgram: 0, 1, ...
+  speakerConfidence: z.number(), // 0 to 1, see speakerOf below and speakerSure in lib/config.ts
   start: z.number(), // seconds from the start of the audio
   end: z.number(),
   text: z.string(),
@@ -50,6 +52,8 @@ const DeepgramResponse = z.object({
               punctuated_word: z.string().optional(),
               start: z.number(),
               end: z.number(),
+              speaker: z.number(),
+              speaker_confidence: z.number(),
             }),
           ),
         }),
@@ -58,6 +62,7 @@ const DeepgramResponse = z.object({
   }),
 });
 export type DeepgramResponse = z.infer<typeof DeepgramResponse>;
+type Word = NonNullable<DeepgramResponse["results"]["utterances"]>[number]["words"][number];
 
 export async function transcribeAudio(audio: ArrayBuffer, contentType: string): Promise<TranscribeResult> {
   const { sttModel } = serverConfig();
@@ -93,27 +98,42 @@ export async function transcribeAudio(audio: ArrayBuffer, contentType: string): 
 
 const SENTENCE_END = /[.?!]["')\]]*$/;
 
+// The segment's speaker is the word label that covers most of its speaking time. Not the
+// utterance label: Deepgram can put the first sentence of the next speaker's turn into the
+// previous utterance while still labelling those words correctly (WORKLOG, 2026-12-04).
+// The confidence is the lowest speaker_confidence of its words, and 0 if any word has another label.
+function speakerOf(words: Word[]): { speaker: number; speakerConfidence: number } {
+  const seconds = new Map<number, number>();
+  for (const w of words) seconds.set(w.speaker, (seconds.get(w.speaker) ?? 0) + w.end - w.start);
+  const [speaker] = [...seconds].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+  const lowest = Math.min(...words.map((w) => (w.speaker === speaker ? w.speaker_confidence : 0)));
+  return { speaker, speakerConfidence: Math.round(lowest * 100) / 100 };
+}
+
 export function buildTranscript(response: DeepgramResponse): Transcript {
   const segments: Segment[] = [];
-  let words: string[] = [];
-  let speaker = 0;
-  let start = 0;
-  let end = 0;
+  let words: Word[] = [];
+  let label = 0; // the utterance label, which only decides where segments break
   const flush = () => {
-    if (words.length > 0) segments.push({ id: segments.length + 1, speaker, start, end, text: words.join(" ") });
+    if (words.length > 0) {
+      segments.push({
+        id: segments.length + 1,
+        ...speakerOf(words),
+        start: words[0].start,
+        end: words[words.length - 1].end,
+        text: words.map((w) => w.punctuated_word ?? w.word).join(" "),
+      });
+    }
     words = [];
   };
   for (const utterance of response.results.utterances ?? []) {
-    // A new speaker always starts a new segment. The same speaker's next utterance continues an
-    // unfinished sentence: Deepgram can end an utterance in the middle of one.
-    if (utterance.speaker !== speaker) flush();
-    speaker = utterance.speaker;
+    // A new utterance label always starts a new segment. The same label's next utterance continues
+    // an unfinished sentence: Deepgram can end an utterance in the middle of one.
+    if (utterance.speaker !== label) flush();
+    label = utterance.speaker;
     for (const word of utterance.words) {
-      if (words.length === 0) start = word.start;
-      const text = word.punctuated_word ?? word.word;
-      words.push(text);
-      end = word.end;
-      if (SENTENCE_END.test(text)) flush();
+      words.push(word);
+      if (SENTENCE_END.test(word.punctuated_word ?? word.word)) flush();
     }
   }
   flush();
