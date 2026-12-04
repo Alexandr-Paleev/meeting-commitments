@@ -335,3 +335,43 @@ wrong and how it was caught.
   instead of being dropped, a retry that parses but is worse replaces the first answer, the
   retry's output cap could outlast the 300 s limit, the checks summary text in two rare cases, and
   a few small duplications.
+
+## 2026-12-04 - Speaker names on quotes
+
+- A review of the project pointed at the eval's weakest result: in 3 of 18 runs a quote was shown
+  under the wrong speaker. NOTES had called this a speech to text limit and left the fix for later.
+  That was Claude's misjudgment (model output wrong, caught by the review): the page showed a wrong
+  name with full confidence, in the part of the product that matters most.
+- The saved runs showed the wrong labels were the same in every run: 3 segments in A, 2 in B, 3 in
+  C. A run failed only when the model quoted one of them, so 15 of 18 was luck, not reliability.
+- Saved Deepgram's raw responses for A to D (about $0.03) and compared them with the manifests.
+  Found a bug in `lib/transcript.ts`: the speaker came from the utterance, while Deepgram's
+  per-word labels were right in the worst case (Daniel's "I honestly don't know who should own it,
+  though." sat in Emma's utterance with Daniel's word labels). Segments now take the label of most
+  of their speaking time. That alone cut the wrong segments from 8 to 5.
+- The remaining 5 are short sentences at turn changes with low `speaker_confidence` (documented on
+  Deepgram's diarization page for pre-recorded audio). Every one scored 0.62 or less; about one
+  correct segment in five also scores below 0.7. Chose 0.7: below it, or when the words of a
+  segment disagree, the page shows "Speaker unclear", the model sees "S1?", and `lib/verify.ts`
+  does not accept the segment as proof of a name or of an owner who commits themselves. The
+  threshold is in `lib/config.ts`, chosen on the samples and not tested on real recordings.
+- Tried `diarize_model=v1` on the same files: worse on A and B, and it heard one speaker in D.
+  Kept `latest`.
+- The eval check for speakers now covers every transcript line, not only quoted ones, and counts
+  "Speaker unclear" quotes and lines in the report. Before, a wrong name on a line nobody quoted
+  passed. The earlier outputs under the new checks: 9 of 18 (`eval/utterance-speakers/`). Runs
+  saved before this change have no confidence and count as showing every name, as the page did.
+- Also fixed two items from the final review list: a name now counts only when the speaker
+  introduces themselves by it ("I'm Anna", "my name is Anna", "Anna here"), not when they merely
+  mention it; and an impossible date such as February 31 is rejected.
+- First full eval with 5 runs per sample: 23 of 30 (`eval/unsure-owner-rule/`). No wrong names, but
+  A's pricing page went to Needs clarification as "Emma or Daniel?" in 4 of 5 runs. That version
+  had a new prompt rule about owners with unsure labels; a run of A alone without it still failed
+  2 of 3, so it was not the cause. The cause was the corrected transcript: "I don't know who should
+  own it" is now Daniel's and "Me neither" Emma's, and the model treated the two speakers as
+  candidates. Removed the unsure owner rule (the checks cover it) and added one general rule:
+  work whose owner is explicitly left undecided, with no person put forward, has no owner, and the
+  two speakers are not candidates just because they took part.
+- Final eval, 5 runs per sample: 28 of 30 (`eval/report.md`). A and B 5 of 5, B vs A 5 of 5 pairs,
+  C 3 of 5 (lunch filed as cancelled once, an open question missed once). No quote or transcript
+  line showed a wrong name; 84 of 413 quotes and 205 of 940 lines showed "Speaker unclear".

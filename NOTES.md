@@ -13,48 +13,78 @@ with speaker, timestamp and a play button for just that sentence.
 
 1. The browser checks size (4 MB) and duration (3 minutes), then uploads the audio to
    `/api/transcribe`. Deepgram Nova-3 transcribes it with speaker labels, and the server splits the
-   words into sentence segments. Silence, a count other than two speakers and audio over 3 minutes
-   are declined here. The transcript appears on the page right away.
+   words into sentence segments. Each segment takes the speaker of most of its words, with the
+   lowest speaker confidence among them; below 0.7 the page shows "Speaker unclear" instead of a
+   name. Silence, a count other than two speakers and audio over 3 minutes are declined here. The
+   transcript appears on the page right away.
 2. The browser sends that transcript, signed by the server, to `/api/extract`. Gemini returns
    structured JSON in which every value cites segment ids, never quoted text. Code turns the ids
    into quotes, speakers and times, so a quote cannot be invented.
-3. `lib/verify.ts` checks the answer without a model: each speaker name is said by that speaker or
-   used by the other one to address them; an owner is supported by a quote spoken by or naming
-   them; a deadline appears word for word in its quote; relative wording is flagged unless the
+3. `lib/verify.ts` checks the answer without a model: each speaker introduces themselves by that
+   name or the other one addresses them by it, in a segment whose speaker is sure; an owner is
+   supported by a quote naming them, or spoken by them with a sure speaker; a deadline appears word for word in its quote; relative wording is flagged unless the
    recording states the date; a year is never added unless said. Problems go back to the model
    once. Anything still failing moves to Needs clarification, so an unsupported item is never
    shown as agreed, and unconfirmed speaker names turn into a decline.
 
 ## Expected vs actual
 
-Six recordings voiced from scripts (`samples/scripts/`), each run 3 times through the same functions
-the app uses. The expected results were fixed before any run: Claude drafted them from the
-scripts at my request, I reviewed and committed them, and they were never changed. The eval
-(`npm run eval`) checks sections, owners, deadlines, flags, earlier values and kinds, the time of
-every quote against the true line times, and the speaker shown with every quote.
+Six recordings voiced from scripts (`samples/scripts/`), run through the same functions the app
+uses: 3 times each in the first evals, 5 times each in the current one. The expected results were
+fixed before any run: Claude drafted them from the scripts at my request, I reviewed and committed
+them, and they were never changed. The eval (`npm run eval`) checks sections, owners, deadlines,
+flags, earlier values and kinds, the time of every quote against the true line times, and the name
+shown with every quote and every transcript line.
 
-| Sample | What it tests | Expected | First eval | Final |
-|---|---|---|---|---|
-| A | Every required case | Release notes (Daniel, by Tuesday, earlier by Wednesday); pricing page (no owner, before Friday); launch email (Emma, by Thursday); banners cancelled; webinar deferred; legal terms an open question | 3 of 3 | 2 of 3 |
-| B | A with one agreement changed | As A, but the banners stay agreed (Emma, this week) | 0 of 3 | 1 of 3 |
-| B vs A | Only the changed agreement differs | Only the banners differ | 2 of 3 pairs | 3 of 3 pairs |
-| C | An agreement that stays ambiguous; a deadline resolved from a date said in the recording | Agenda (Laura, by Friday = March 7); training room (Kevin, no deadline); live demo needs clarification (who runs it: Kevin or Sam); lunch rejected; two open questions | 0 of 3 | 3 of 3 |
-| D | Speakers never say their names | Decline | 3 of 3 | 3 of 3 |
-| E | Ten seconds of silence | Decline | 3 of 3 | 3 of 3 |
-| F | Five minutes, over the limit | Decline | 3 of 3 | 3 of 3 |
-| All | | | 12 of 18 runs | 15 of 18 runs |
+| Sample | What it tests | Expected | First eval | Word labels not yet used | Current |
+|---|---|---|---|---|---|
+| A | Every required case | Release notes (Daniel, by Tuesday, earlier by Wednesday); pricing page (no owner, before Friday); launch email (Emma, by Thursday); banners cancelled; webinar deferred; legal terms an open question | 3 of 3 | 2 of 3 | 5 of 5 |
+| B | A with one agreement changed | As A, but the banners stay agreed (Emma, this week) | 0 of 3 | 1 of 3 | 5 of 5 |
+| B vs A | Only the changed agreement differs | Only the banners differ | 2 of 3 pairs | 3 of 3 pairs | 5 of 5 pairs |
+| C | An agreement that stays ambiguous; a deadline resolved from a date said in the recording | Agenda (Laura, by Friday = March 7); training room (Kevin, no deadline); live demo needs clarification (who runs it: Kevin or Sam); lunch rejected; two open questions | 0 of 3 | 3 of 3 | 3 of 5 |
+| D | Speakers never say their names | Decline | 3 of 3 | 3 of 3 | 5 of 5 |
+| E | Ten seconds of silence | Decline | 3 of 3 | 3 of 3 | 5 of 5 |
+| F | Five minutes, over the limit | Decline | 3 of 3 | 3 of 3 | 5 of 5 |
+| All | | | 12 of 18 runs | 15 of 18 runs | 28 of 30 runs |
 
-Reports: `eval/baseline/report.md` (first eval), `eval/report.md` (final), `eval/medium/report.md`
-(the same as final, with thinking level `medium`). In the app, F is refused in the browser before
+Reports: `eval/baseline/report.md` (first eval), `eval/utterance-speakers/report.md` (before
+speakers were taken from word labels), `eval/report.md` (current), and two more explained under
+What failed. The middle column comes from the old checks; `eval/utterance-speakers/report.md` now
+shows the same outputs under the current, stricter checks: 9 of 18, because every transcript of A,
+B and C showed some lines under the wrong name. In the app, F is refused in the browser before
 upload; the eval checks the server's own refusal.
+
+In the current eval no quote and no transcript line showed a wrong name. The price of that: 84 of
+413 quotes on the result pages and 205 of 940 transcript lines showed "Speaker unclear" instead of
+a name.
 
 ## What failed
 
-- Speaker labels, in all 3 failed runs of the final eval. Speech to text gives Daniel's "I honestly
-  don't know who should own it, though." to Emma, in both A and B. When the model cites it as
-  evidence that the pricing page has no owner, the page shows that quote under the wrong name.
-  Every other check passed in all 18 runs. The app cannot notice this, because it never knows who
-  really spoke; the eval can, from the script timings. Not fixed (see next steps).
+- Speaker names, the most serious failure, now fixed. Before, 3 of 18 runs showed a quote under the
+  wrong speaker: Daniel's "I honestly don't know who should own it, though." appeared as Emma's in
+  A and B. It was not bad luck. Speech to text gives the same labels on every run, so every
+  transcript of A, B and C had wrong names on some lines, and a run failed only when the model
+  happened to quote one. I first filed this as a speech to text problem and listed the fix as a
+  next step. That was wrong: the page showed a wrong name with full confidence, and the quotes are
+  the core of the product. Two causes, both in our code:
+  - Our code took the speaker of each sentence from Deepgram's utterance, which can carry the
+    first sentence of the next speaker. Deepgram's labels on the words themselves were right in
+    that case. Segments now take the label of most of their words, which fixed the Daniel quote.
+  - The other wrong labels are on short sentences at turn changes ("Thank you.", "Good.",
+    "I'm Kevin."). Nothing in the transcript tells who really said them, so the page now shows
+    "Speaker unclear" when Deepgram's speaker confidence is below 0.7, and the checks do not accept
+    such a segment as proof of a name or of an owner who commits themselves. The model sees these
+    labels with a question mark ("S1?").
+  - The eval now checks every transcript line too, not only quoted ones.
+- The correct transcript changed one answer: with "I honestly don't know who should own it" now
+  under Daniel and "Me neither" under Emma, the model sent the pricing page to Needs clarification
+  as "Emma or Daniel?" in 4 of 5 runs of A (`eval/unsure-owner-rule/report.md`, 23 of 30 runs; that
+  version also had a prompt rule about unsure owners, removed after a run of A alone showed it was
+  not the cause). I added one general rule to the prompt: work whose owner the speakers explicitly
+  leave undecided, with no person put forward, is a commitment with no owner, and the two speakers
+  are not candidates just because they took part. A then passed 5 of 5.
+- C, in the current eval: in 1 of 5 runs the rejected lunch was filed as cancelled, and in another
+  one of the two open questions was missed. Run to run variance of the model; not fixed.
 - The live demo in C, in the first eval (0 of 3): the model filed it as a deferred proposal, while
   the recording leaves open only who runs it. I added one general rule to the prompt: deferred
   means the work itself was put off, and an owner or deadline left open between named candidates
@@ -62,27 +92,23 @@ upload; the eval checks the server's own refusal.
   webinar stayed deferred.
 - Before the eval: C was declined at first, because speech to text gave "I'm Kevin." to Laura's
   label, so Kevin's label never said his name. A name now also counts when the other speaker
-  addresses that person by it ("Thanks, Kevin."), with a position check in code.
-- Run to run variance: single runs lost the pricing page to an open question, wrote an earlier
-  deadline as "ready by Wednesday", or missed a question. None of this happened in the final 18
-  runs, but 18 runs is a small sample.
-- Thinking level `medium`: the list came sooner, but only 10 of 18 runs passed, mostly because the
-  pricing page moved to Needs clarification. The default stays `high`.
+  addresses that person by it ("Kevin, could you run it?"), with a position check in code.
+- Thinking level `medium` (`eval/medium/report.md`, an earlier version): the list came sooner, but
+  only 10 of 18 runs passed, mostly because the pricing page moved to Needs clarification. The
+  default stays `high`.
 - What worked as designed: the app's own checks caught model mistakes. In C, answers that resolved
   the date but still flagged it as needing date context went back to the model once and came back
-  fixed (once in the final eval, twice in the first).
+  fixed (4 times in the current eval).
 
 ## Time to a useful result
 
 Medians from `eval/report.md`, on Gemini's free tier, measured around the server functions (the
 upload from the browser is not included):
 
-- The transcript is on the page after 2.5 to 4.0 s for recordings of 0:26 to 2:30.
-- The list follows after 6.4 s for 0:26 and 18.4 to 39.8 s for 1:41 to 2:30. Single runs of the
-  2:30 recording took 15.2 to 56.0 s, while the model's output size changed far less than that
+- The transcript is on the page after 2.4 to 4.7 s for recordings of 0:26 to 2:30.
+- The list follows after 10.1 s for 0:26 and 16.8 to 23.3 s for 1:41 to 2:30. Single runs of the
+  2:30 recordings took 12.9 to 50.6 s, while the model's output size changed far less than that
   (`eval/runs.json`), so most of the spread is the free tier's speed.
-- Thinking level `medium` gives the list after 12.5 to 18.3 s for the same recordings, at the
-  quality cost above.
 
 ## Cost per operation
 
@@ -93,21 +119,21 @@ price is in `lib/pricing.ts` with its source and the date it was read. Numbers a
 | Part | Price | Recording A (2:30) |
 |---|---|---|
 | Recognition: Deepgram Nova-3, diarization included | $0.0043 per audio minute | $0.0108 |
-| Reasoning: `gemini-3.5-flash-lite`, thinking `high` | $0.30 per million input tokens, $2.50 per million output tokens; thinking is billed as output | $0.0136 (1,935 tokens in, 5,214 out) |
-| Retries | A retry after failed checks is a second model call, included above. The final eval made 13 calls for 12 extractions | |
+| Reasoning: `gemini-3.5-flash-lite`, thinking `high` | $0.30 per million input tokens, $2.50 per million output tokens; thinking is billed as output | $0.0119 (2,033 tokens in, 4,511 out) |
+| Retries | A retry after failed checks is a second model call, included above. The current eval made 24 calls for 20 extractions | |
 | Speech | None in the app. Voicing the test set once with Deepgram Aura-2 ($0.030 per 1,000 characters) cost about $0.11 (WORKLOG) | |
 | Intermediaries | None: the server calls Deepgram and Gemini directly | |
-| Total variable cost | | $0.0244 (B $0.0260, C $0.0238, a decline for silence $0.0007) |
-| Per audio minute | | $0.0097 (B $0.0104, C $0.0141) |
+| Total variable cost | | $0.0227 (B $0.0233, C $0.0247, a decline for silence $0.0007) |
+| Per audio minute | | $0.0090 (B $0.0094, C $0.0146) |
 
 So a recording that gets a list costs about one to one and a half cents per audio minute. Speech to
 text is a fixed $0.0043 of that. The model's part depends mostly on how much it writes and on
 retries rather than on length, which is why the shorter C costs more per minute.
 
 Hosting, separate: on Vercel Pro with 2 GB functions, the median request time of a recording that
-gets a list (18.5 s) costs about $0.0001 of provisioned memory and less than $0.0001 for the two
-invocations. Active CPU is at most $0.0007, since the functions mostly wait for Deepgram and
-Gemini. The plan itself is $20 per seat per month. The final eval (18 runs) cost $0.3073 at list
+gets a list (17.2 s) costs about $0.0001 of provisioned memory and less than $0.0001 for the two
+invocations. Active CPU is at most $0.0006, since the functions mostly wait for Deepgram and
+Gemini. The plan itself is $20 per seat per month. The current eval (30 runs) cost $0.4929 at list
 prices.
 
 ## AI tools and models
@@ -130,6 +156,10 @@ prices.
   - On sample C, Deepgram gave "I'm Kevin." to the other speaker, and the input was declined. The
     rule for names was widened, with my OK, to accept a direct address ("Thanks, Kevin."), with a
     position check in code. The eval shows the result before and after.
+  - Claude read the wrong speaker names in the eval as a speech to text limit and moved the fix to
+    next steps. Caught when the failure was pointed out in a review of the project. A look at
+    Deepgram's raw output then showed that half of the problem was our own code (utterance labels
+    instead of word labels); see What failed.
 
 ## Decisions and tradeoffs
 
@@ -170,12 +200,15 @@ prices.
 ## Known limits
 
 - Speaker labels come from diarization, which makes mistakes at turn changes, mostly on short
-  sentences. A wrong label shows a quote under the wrong speaker; the eval counts every such quote.
-- A name also counts as confirmed when the speaker only mentions it ("I'll ask Lee"), so the
-  check would not catch a model that maps a speaker to a name they merely mentioned.
+  sentences. The page shows "Speaker unclear" when Deepgram's speaker confidence is below 0.7. That
+  threshold was chosen on the Deepgram output of samples A to D, which are synthetic voices with
+  clean turns; it is not tested on real recordings. A wrong label with high confidence would still
+  show a wrong name, and the eval would catch it only on the samples.
+- About one quote in five shows "Speaker unclear" on the samples: the price of never showing a
+  wrong name.
 - Speech to text can mishear words ("can" for "could"), and the model only sees the transcript.
 - The same input can give different answers on different runs, which is why the eval runs every
-  sample three times.
+  sample several times.
 - English only, exactly two speakers, names said in the recording, up to 3 minutes and 4 MB.
 - Free tier: quota shared by everyone using the demo, occasional 503 "high demand" (retried), no
   service for EEA, Swiss and UK visitors.
@@ -184,7 +217,8 @@ prices.
 ## Next steps
 
 - Measure a paid tier and a stronger model with the same eval, to trade latency for quality.
-- Use Deepgram's per-word speaker confidence to mark quotes whose speaker is uncertain.
+- Test the speaker confidence threshold on real recordings, and try to name more of the unclear
+  sentences, for example from the audio itself.
 - Run extraction two or three times and keep only what the runs agree on, at two or three times
   the model cost.
 - More test recordings: real voices, noise, accents, people talking over each other, and a holdout
@@ -194,9 +228,8 @@ prices.
   caused new problems and were taken back: keep the first answer when the retry fails without
   hiding the failure; accept files the browser has no type for without paying for long files it
   cannot play; keep "Dr." or "five p.m." inside one sentence without breaking the check for a name
-  used to address someone. Also: an answer that breaks the schema gets no retry, an item the checks
-  move to Needs clarification keeps only a generic question, and an impossible date such as
-  February 31 is not rejected.
+  used to address someone. Also: an answer that breaks the schema gets no retry, and an item the
+  checks move to Needs clarification keeps only a generic question.
 
 ## Reused components
 

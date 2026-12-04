@@ -146,7 +146,22 @@ hypothetical needs.
   sample more than once and reports pass rates.
 - After the first eval (12 of 18 runs, `eval/baseline/`), with the user's OK: the prompt tells a
   deferred proposal (the work itself put off) from work whose owner or deadline is open between
-  named candidates (Needs clarification). Result 15 of 18 (`eval/report.md`); the other runs fail
-  only on speaker labels from speech to text.
+  named candidates (Needs clarification). Result 15 of 18 (now `eval/utterance-speakers/`); the
+  other runs failed on speaker names, fixed on 2026-12-04 (below).
 - The thinking level stays `high`: `medium` was faster but passed 10 of 18 runs
   (`eval/medium/report.md`).
+
+## Decisions from 2026-12-04 (speaker names)
+
+- A wrong name on a quote is our defect even when speech to text caused it. The page never shows a
+  name it is not sure of.
+- A segment's speaker is the Deepgram word label covering most of its time, not the utterance
+  label. Its confidence is the lowest `speaker_confidence` of its words (0 if the words disagree).
+  Below 0.7 (`lib/config.ts`) the page shows "Speaker unclear", the model sees "S1?", and the
+  checks do not accept the segment as proof of who said it.
+- Rule (a) now needs a self-introduction ("I'm Anna", "my name is Anna", "Anna here") or a direct
+  address, in a segment with a sure speaker. A name merely mentioned does not count.
+- The eval checks the name on every transcript line, counts "Speaker unclear" separately, and runs
+  every sample 5 times. Prompt: agreed work whose owner is explicitly left undecided has no owner;
+  the two speakers are not candidates just because they took part.
+

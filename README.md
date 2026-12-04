@@ -3,7 +3,8 @@
 Upload a short English recording of two people planning work and get the final agreed tasks with
 owner and deadline, the proposals that did not become commitments, the questions still open and
 the items that need clarification. Every value carries a verbatim quote with speaker, timestamp
-and a play button for just that sentence.
+and a play button for just that sentence. When speech to text is not sure who said a sentence, the
+quote says "Speaker unclear" instead of guessing a name.
 
 - Demo: https://meeting-commitments.vercel.app
 - Video walkthrough: https://drive.google.com/file/d/18gyT4uOohGfo7Fn9Y0whzTvmwQu5X-J4/view
@@ -85,7 +86,7 @@ real quota.
 - Google's terms allow only the paid tier for apps offered in the EEA, Switzerland and the UK, so
   on the free tier visitors from there get status 451 with an explanation
   (`GEMINI_PAID_TIER=true` lifts it).
-- Input: English, exactly two speakers who say their names (or address each other by name), up to
+- Input: English, exactly two speakers who introduce themselves by name (or address each other by name), up to
   3 minutes and 4 MB.
 
 ## Code map
@@ -97,7 +98,7 @@ real quota.
 | `app/quotes.tsx` | Quotes looked up by segment id, and playback of one segment |
 | `app/api/transcribe/route.ts` | Step 1: limits, speech to text, signature |
 | `app/api/extract/route.ts` | Step 2: signature check, extraction |
-| `lib/transcript.ts` | Deepgram call, sentence segments, input declines |
+| `lib/transcript.ts` | Deepgram call, sentence segments with speaker and speaker confidence, input declines |
 | `lib/extract.ts` | Gemini call, one retry with the problems found, metrics |
 | `lib/prompt.ts` | The instructions for the model |
 | `lib/schema.ts` | The output format, sent to Gemini as a JSON schema |
@@ -105,7 +106,7 @@ real quota.
 | `lib/sign.ts` | HMAC that ties the transcript to this server between the two steps |
 | `lib/limits.ts` | Rate limit, daily cap, region block |
 | `lib/pricing.ts` | Every price used, with its source and date |
-| `lib/config.ts`, `lib/format.ts` | Settings from env; time formatting for server and browser |
+| `lib/config.ts`, `lib/format.ts` | Settings from env and the speaker confidence threshold; time formatting for server and browser |
 | `scripts/eval.ts`, `scripts/eval-checks.ts` | The eval and its checks |
 | `scripts/generate-samples.ts` | Voices the sample scripts |
 | `samples/` | Scripts, manifests with true line times, expected results, check rules |
