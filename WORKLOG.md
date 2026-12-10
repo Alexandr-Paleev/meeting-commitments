@@ -375,3 +375,19 @@ wrong and how it was caught.
 - Final eval, 5 runs per sample: 28 of 30 (`eval/report.md`). A and B 5 of 5, B vs A 5 of 5 pairs,
   C 3 of 5 (lunch filed as cancelled once, an open question missed once). No quote or transcript
   line showed a wrong name; 84 of 413 quotes and 205 of 940 lines showed "Speaker unclear".
+
+## 2026-12-10 - Dependency security update
+
+- `npm audit` reported 8 advisories, all in development tools: `cross-spawn` (critical, Windows
+  only) under ESLint, and `minimatch` with the `typescript-eslint` packages (moderate). Nothing
+  the deployed app runs was affected: `npm audit --omit=dev` found 0.
+- `npm audit fix` moved `typescript-eslint` 8.72.2 to 8.74.0, `cross-spawn` 7.0.6 to 7.1.2 and
+  the `minimatch` under it 10.2.6 to 11.0.10. Only `package-lock.json` changed. Made with npm 10:
+  npm 11 also dropped `@opentelemetry/api`, an optional peer of Next, from the lock file.
+- Went wrong: the first version of this change took the newest releases, some only 2 or 3 days
+  old (`typescript-eslint` 8.75.0, `minimatch` 11.0.12). A fresh release has had no time to be
+  caught if it was published by an attacker, so the lock file was made again with
+  `--before=2026-12-03`: every version in it is at least a week old and still fixes all 8.
+- Lint, typecheck and the 71 unit tests pass and the build succeeds. The files the build sends to
+  the browser are byte-identical to the previous build; on the server only the two manifests that
+  differ between any two builds of the same code differ.
